@@ -165,12 +165,14 @@ sealed class SystemReader
                     // İzolasyon/kaplama, taşıdığı boru/kanalın sisteminde sayılır (birlikte gizlensin, aynı renkte olsun).
                     var src = e is InsulationLiningBase ins && d.GetElement(ins.HostElementId) is { Category: not null } h ? h : e;
                     (sys, rgb) = SystemOf(di, d, src, src.Category.BuiltInCategory);
-                    var f = Match(e, host) ?? (ReferenceEquals(src, e) ? null : Match(src, host));
+                    var f = Match(src, host);   // izolasyonun kendi filtresine bakılmaz: hep borusuyla aynı renk
                     if (f != null)
                     {
                         rgb = f.Rgb;
                         if (sys == 0) sys = Index("▽ " + f.Name);   // sistemi olmayan (cihaz, pano…) ama filtreye giren eleman
                     }
+                    if (src.Category.BuiltInCategory == BuiltInCategory.OST_PipeAccessory) rgb = SceneData.PipeAccessoryRgb;
+                    else if (src.Category.BuiltInCategory == BuiltInCategory.OST_MechanicalEquipment) rgb = SceneData.MechEquipmentRgb;
                 }
             }
             catch { }

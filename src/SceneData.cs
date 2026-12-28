@@ -91,6 +91,9 @@ sealed class SceneData
     // Revit'i kasıyordu (2026-10-07) → geometriyle birlikte OKUNMAZ; ilk gerektiğinde SystemReader dilim dilim doldurur.
     public readonly List<int> ElemSys = new();       // -1 henüz okunmadı, 0 sistemi yok, k → SysNames[k-1]
     public readonly List<int> ElemSysRgb = new();    // görünüm filtresinin ya da sistem tipinin rengi (0xRRGGBB); -1 yok
+    public readonly List<bool> ElemInsul = new();    // boru/kanal izolasyonu ya da kaplaması ("İzolasyonlar" satırı)
+    /// <summary>"Sistem" tonunda sistemden ve filtreden bağımsız sabit renkler (kullanıcı isteği 2026-12-28).</summary>
+    public const int PipeAccessoryRgb = 0x1F6FEB, MechEquipmentRgb = 0xE02323;
     public readonly List<string> SysNames = new();   // sistem tipi adları (aynı ad bütün modellerde tek satır)
     public readonly List<int> SysRgb = new();        // SysNames ile aynı sıra: sistem tipine Revit'te atanmış renk; -1 yok
     /// <summary>Revit'te filtre / sistem tipi / görünüm değişti: eskiler gösterilmeye devam eder, hepsi yeniden okunur.</summary>
@@ -125,7 +128,7 @@ sealed class SceneData
         s.Labels.AddRange(Labels); s.ElemColor.AddRange(ElemColor); s.ElemDetail.AddRange(ElemDetail); s.ElemGroup.AddRange(ElemGroup);
         s.ElemCanon.AddRange(ElemCanon); s.Connected.UnionWith(Connected); s.Snaps.AddRange(Snaps);
         s.CatNames.AddRange(CatNames); s.CatDisc.AddRange(CatDisc); s.ElemCat.AddRange(ElemCat); s.ElemRevitId.AddRange(ElemRevitId);
-        CopySystems(s); s.ElemSys.AddRange(ElemSys); s.ElemSysRgb.AddRange(ElemSysRgb); s.ElemVer.AddRange(ElemVer);
+        CopySystems(s); s.ElemSys.AddRange(ElemSys); s.ElemSysRgb.AddRange(ElemSysRgb); s.ElemInsul.AddRange(ElemInsul); s.ElemVer.AddRange(ElemVer);
         s.ElemUid.AddRange(ElemUid); s.ElemDoc.AddRange(ElemDoc); s.Docs.AddRange(Docs); s.DocKeys.AddRange(DocKeys); s.DocNames.AddRange(DocNames); s.ElemTag.AddRange(ElemTag);
         return s;
     }
@@ -152,7 +155,7 @@ sealed class SceneData
             s.Labels.Add(Labels[i]); s.ElemColor.Add(ElemColor[i]); s.ElemDetail.Add(ElemDetail[i]); s.ElemGroup.Add(ElemGroup[i]);
             s.ElemCat.Add(ElemCat[i]); s.ElemRevitId.Add(ElemRevitId[i]); s.ElemUid.Add(ElemUid[i]);
             s.ElemDoc.Add((byte)docMap[ElemDoc[i]]); s.ElemTag.Add(ElemTag[i]);
-            s.ElemSys.Add(ElemSys[i]); s.ElemSysRgb.Add(ElemSysRgb[i]); s.ElemVer.Add(ElemVer[i]);
+            s.ElemSys.Add(ElemSys[i]); s.ElemSysRgb.Add(ElemSysRgb[i]); s.ElemInsul.Add(ElemInsul[i]); s.ElemVer.Add(ElemVer[i]);
             s.ElemCanon.Add(0);
         }
         for (int i = 0; i < n; i++)

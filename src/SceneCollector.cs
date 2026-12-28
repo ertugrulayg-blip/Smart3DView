@@ -494,6 +494,7 @@ sealed class DocPass
         scene.ElemVer.Add(VersionOf(e));
         scene.ElemSys.Add(-1);
         scene.ElemSysRgb.Add(-1);
+        scene.ElemInsul.Add(e is InsulationLiningBase);
         scene.ElemDoc.Add(_docIdx);
         var (color, group, host) = QuickClassify(e, bic);
         scene.ElemTag.Add("");

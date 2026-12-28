@@ -91,7 +91,8 @@ sealed unsafe partial class GlView
             if (_scene == null || _hiddenSystems.Count == 0) return _hiddenElems.Count;
             int n = 0;
             for (uint id = 1; id <= _scene.ElemCanon.Count; id++)
-                if (_scene.ElemCanon[(int)id - 1] == id && (_hiddenElems.Contains(id) || SystemHidden(id))) n++;
+                if (_scene.ElemCanon[(int)id - 1] == id ? _hiddenElems.Contains(id) || SystemHidden(id)
+                    : InsulHidden && _scene.ElemInsul[(int)id - 1]) n++;
             return n;
         }
     }

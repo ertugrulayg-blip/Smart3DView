@@ -880,8 +880,8 @@ sealed partial class ViewerWindow : Window
             BorderBrush = new SolidColorBrush(p.Edge) { Opacity = 0.7 }, BorderThickness = new Thickness(1),
         };
         string tip = p.Systems
-            ? L.T("Sistem: boru, kanal ve tavalar görünüm filtresinin renginde; filtre yoksa sistem tipine atanmış renkte; o da yoksa her sistem tipi ayrı renkte. Sol üstteki listeden sistemleri gizleyip gösterin.",
-                  "Systems: pipes, ducts and trays in the color of the view filter; without a filter, in the color assigned to the system type; otherwise every system type gets its own color. Hide or show systems from the list at the top left.")
+            ? L.T("Sistem: boru, kanal ve tavalar görünüm filtresinin renginde; filtre yoksa sistem tipine atanmış renkte; o da yoksa her sistem tipi ayrı renkte. Boru aksesuarları mavi, mekanik cihazlar kırmızı. Sol üstteki listeden sistemleri gizleyip gösterin.",
+                  "Systems: pipes, ducts and trays in the color of the view filter; without a filter, in the color assigned to the system type; otherwise every system type gets its own color. Pipe accessories are blue, mechanical equipment red. Hide or show systems from the list at the top left.")
             : p.Detailed
             ? L.T("Detaylı: her eleman türü kendi renginde — duvar gri, kapı beyaz, tava metalik, cihazlar ve tesisat sistemleri renkli",
                   "Detailed: every element type in its own color — walls gray, doors white, trays metallic, equipment and MEP systems colored")

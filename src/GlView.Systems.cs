@@ -11,6 +11,10 @@ namespace Smart3DView;
 sealed unsafe partial class GlView
 {
     const string TokAll = "\u0001all", TokPage = "\u0001page", TokSys = "\u0001s:";   // model listesindeki özel satırlar
+    const string Insul = "\u0001ins";   // _hiddenSystems içinde "izolasyonlar gizli" (geri alma ve tümünü göster kendiliğinden kapsar)
+    int _insulCount;
+    bool InsulHidden => _hiddenSystems.Contains(Insul);
+    int HiddenSystemCount => _hiddenSystems.Count - (InsulHidden ? 1 : 0);
 
     readonly HashSet<string> _hiddenSystems = new();   // sistem adı → yeni sahnede de geçerli
     bool[] _sysHid = Array.Empty<bool>();              // sıra = ElemSys değeri
@@ -20,12 +24,13 @@ sealed unsafe partial class GlView
     int _sysPage;
     bool _sysDirty = true;   // _sysPx değişti, dokuya yüklenmeli
 
-    public bool HasHiddenSystems => _hiddenSystems.Count > 0;
+    public bool HasHiddenSystems => HiddenSystemCount > 0;
 
     /// <summary>Hiçbir filtrede ve sistem tipinde renk yoksa: sıraya göre birbirinden uzak renkler (altın oranla dönen ton).</summary>
     static int AutoRgb(int i)
     {
-        double h = (0.58 + i * 0.61803398875) % 1.0 * 6, s = i % 2 == 0 ? 0.72 : 0.55, l = (i % 3) switch { 0 => 0.50, 1 => 0.62, _ => 0.40 };
+        // Kırmızı (mekanik cihaz) ve mavi (boru aksesuarı) çevresi atlanır: tonlar 0,05–0,55 ve 0,67–0,95 arasında.
+        double t = (0.2 + i * 0.61803398875) % 1.0 * 0.78, h = (t < 0.5 ? 0.05 + t : 0.17 + t) * 6, s = i % 2 == 0 ? 0.72 : 0.55, l = (i % 3) switch { 0 => 0.50, 1 => 0.62, _ => 0.40 };
         double c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs(h % 2 - 1)), m = l - c / 2;
         var (r, g, b) = (int)h switch { 0 => (c, x, 0.0), 1 => (x, c, 0.0), 2 => (0.0, c, x), 3 => (0.0, x, c), 4 => (x, 0.0, c), _ => (c, 0.0, x) };
         int B(double v) => (int)Math.Round((v + m) * 255);
@@ -60,8 +65,12 @@ sealed unsafe partial class GlView
             votes[(k, rgb)] = votes.GetValueOrDefault((k, rgb)) + 1;
         }
         var best = new Dictionary<int, (int rgb, int n)>();
-        foreach (var ((k, rgb), n) in votes)
+        foreach (var ((k, rgb), n0) in votes)
+        {
+            int n = rgb is SceneData.PipeAccessoryRgb or SceneData.MechEquipmentRgb ? 0 : n0;   // sabit renkler satırın rengini belirlemez
             if (!best.TryGetValue(k, out var b) || n > b.n) best[k] = (rgb, n);
+        }
+        _insulCount = s.ElemInsul.Count(x => x);
         _sysRows = Enumerable.Range(1, s.SysNames.Count).Where(k => count[k] > 0)
             .Select(k => (s.SysNames[k - 1], count[k], Color.FromRgb((byte)(best[k].rgb >> 16), (byte)(best[k].rgb >> 8), (byte)best[k].rgb)))
             .OrderBy(r => r.Item1, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -79,6 +88,7 @@ sealed unsafe partial class GlView
     bool SystemHidden(uint id)
     {
         if (_hiddenSystems.Count == 0 || _scene == null || id == 0 || id > _scene.ElemSys.Count) return false;
+        if (_scene.ElemInsul[(int)id - 1] && InsulHidden) return true;
         int k = _scene.ElemSys[(int)id - 1];
         return k > 0 && k < _sysHid.Length && _sysHid[k];
     }
@@ -135,7 +145,7 @@ sealed unsafe partial class GlView
     void Isolate(string name)
     {
         PushUndo();
-        _hiddenSystems.Clear();
+        _hiddenSystems.RemoveWhere(n => n != Insul);
         foreach (var r in _sysRows) if (r.name != name) _hiddenSystems.Add(r.name);
         RefreshHidden();
     }
@@ -146,13 +156,13 @@ sealed unsafe partial class GlView
         if (token == TokAll)
         {
             PushUndo();
-            if (_hiddenSystems.Count > 0) _hiddenSystems.Clear();
+            if (HiddenSystemCount > 0) _hiddenSystems.RemoveWhere(n => n != Insul);
             else foreach (var r in _sysRows) _hiddenSystems.Add(r.name);
             RefreshHidden();
             return;
         }
         string name = token.Substring(TokSys.Length);
-        if (shift) { Isolate(name); return; }
+        if (shift && name != Insul) { Isolate(name); return; }
         PushUndo();
         if (!_hiddenSystems.Remove(name)) _hiddenSystems.Add(name);
         RefreshHidden();
@@ -163,7 +173,8 @@ sealed unsafe partial class GlView
     {
         bool full = _pal.Systems;
         var rows = full ? _sysRows : _sysRows.Where(r => _hiddenSystems.Contains(r.name)).ToList();
-        if (rows.Count == 0) return;
+        bool insul = _insulCount > 0 && (full || InsulHidden);
+        if (rows.Count == 0 && !insul) return;
         double Row(string token, string t, Color? sw)
         {
             var style = _modelHover == token ? LabelStyle.Measure : LabelStyle.Tag;
@@ -174,7 +185,9 @@ sealed unsafe partial class GlView
             return h + 3 * Dpi;
         }
         y += 6 * Dpi;
-        double rh = Row(TokAll, _hiddenSystems.Count > 0
+        if (insul) Row(TokSys + Insul, (InsulHidden ? "☐  " : "☑  ") + L.T("İzolasyonlar", "Insulation") + $"  ({_insulCount:N0})", null);
+        if (rows.Count == 0) return;
+        double rh = Row(TokAll, HiddenSystemCount > 0
             ? L.T($"☐  Sistemler — tümünü göster ({rows.Count})", $"☐  Systems — show all ({rows.Count})")
             : L.T($"☑  Sistemler — tümünü gizle ({rows.Count})", $"☑  Systems — hide all ({rows.Count})"), null);
         int fit = Math.Clamp((int)((_h - y - 8 * Dpi) / rh), 2, 100);   // 100: yazı dokusu önbelleği (160) taşmasın
