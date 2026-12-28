@@ -54,6 +54,23 @@ sealed partial class ViewerWindow
             ToolTip = L.T("Aynı kategorideki tüm elemanları gizler (bütün modellerde)", "Hides every element of the same category (in all models)")
         };
         hideSim.Click += (_, _) => _view.HideSimilar(id);
+        // Sisteme göre gizle (kullanıcı isteği 2026-12-28). Sistem bilgisi ilk kullanımda okunur → ad o zamana dek yazmaz.
+        string? sys = _view.SystemName(id);
+        bool canSys = sys == null ? _view.IsMepRun(id) && _host != null : sys.Length > 0;
+        string sysSuffix = string.IsNullOrEmpty(sys) ? "" : " — " + sys.Replace("_", "__");
+        var hideSys = new MenuItem
+        {
+            Header = L.T("Bu sistemi gizle", "Hide this system") + sysSuffix, IsEnabled = canSys,
+            ToolTip = L.T("Aynı sistem tipindeki bütün boru, kanal, fitting ve aksesuarları gizler; sol üstteki listeden geri açılır",
+                          "Hides all pipes, ducts, fittings and accessories of the same system type; turn it back on from the list at the top left")
+        };
+        hideSys.Click += (_, _) => EnsureSystems(() => _view.HideSystem(id));
+        var isoSys = new MenuItem
+        {
+            Header = L.T("Yalnız bu sistemi göster", "Show only this system") + sysSuffix, IsEnabled = canSys,
+            ToolTip = L.T("Diğer bütün sistemler gizlenir; mimari, taşıyıcı ve cihazlar kalır", "Hides all other systems; architecture, structure and equipment stay")
+        };
+        isoSys.Click += (_, _) => EnsureSystems(() => _view.IsolateSystem(id));
         int n = _view.HiddenElementCount;
         var show = new MenuItem { Header = L.T($"Tümünü göster ({n})", $"Show all ({n})"), InputGestureText = "Shift+H", IsEnabled = n > 0 };
         show.Click += (_, _) => _view.ShowAllElements();
@@ -61,6 +78,8 @@ sealed partial class ViewerWindow
         undo.Click += (_, _) => _view.UndoHide();
         menu.Items.Add(hide);
         menu.Items.Add(hideSim);
+        menu.Items.Add(hideSys);
+        menu.Items.Add(isoSys);
         menu.Items.Add(show);
         menu.Items.Add(undo);
         var dpi = VisualTreeHelper.GetDpi(_view);

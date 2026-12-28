@@ -45,7 +45,8 @@ public class App : IExternalApplication
         // Model değişince açık pencere "Yenile" düğmesini uyarır. Kendi işlemlerimiz (Görüntü al → ImageView) sayılmaz.
         app.ControlledApplication.DocumentChanged += (_, e) =>
         {
-            if (e.GetTransactionNames().Any(n => n.StartsWith(Product.Name))) return;
+            var names = e.GetTransactionNames();
+            if (names.Count > 0 && names.All(n => n.StartsWith(Product.Name))) return;   // karışık geri almada kullanıcının değişikliği kaçmasın
             // Yenile yalnız bunları yeniden okur (silinenler sahneden çıkar).
             var ids = new List<long>();
             foreach (var id in e.GetAddedElementIds()) ids.Add(id.Value);

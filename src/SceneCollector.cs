@@ -307,21 +307,21 @@ sealed class DocPass
         BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralTruss, BuiltInCategory.OST_StructConnections,
     };
 
-    static readonly HashSet<BuiltInCategory> PipeCats = new()
+    internal static readonly HashSet<BuiltInCategory> PipeCats = new()
     {
         BuiltInCategory.OST_PipeCurves, BuiltInCategory.OST_PipeFitting, BuiltInCategory.OST_PipeAccessory,
         BuiltInCategory.OST_FlexPipeCurves, BuiltInCategory.OST_PipeInsulations, BuiltInCategory.OST_Sprinklers,
         BuiltInCategory.OST_FabricationPipework,
     };
 
-    static readonly HashSet<BuiltInCategory> DuctCats = new()
+    internal static readonly HashSet<BuiltInCategory> DuctCats = new()
     {
         BuiltInCategory.OST_DuctCurves, BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_DuctAccessory,
         BuiltInCategory.OST_DuctTerminal, BuiltInCategory.OST_FlexDuctCurves, BuiltInCategory.OST_DuctInsulations,
         BuiltInCategory.OST_DuctLinings, BuiltInCategory.OST_FabricationDuctwork,
     };
 
-    static readonly HashSet<BuiltInCategory> ContainmentCats = new()
+    internal static readonly HashSet<BuiltInCategory> ContainmentCats = new()
     {
         BuiltInCategory.OST_CableTray, BuiltInCategory.OST_CableTrayFitting, BuiltInCategory.OST_Conduit,
         BuiltInCategory.OST_ConduitFitting, BuiltInCategory.OST_FabricationContainment,
@@ -491,6 +491,9 @@ sealed class DocPass
         scene.ElemCat.Add((ushort)scene.CatIndex(cat.Name, Discipline(bic)));
         scene.ElemRevitId.Add(e.Id.Value);
         scene.ElemUid.Add(e.UniqueId);
+        scene.ElemVer.Add(VersionOf(e));
+        scene.ElemSys.Add(-1);
+        scene.ElemSysRgb.Add(-1);
         scene.ElemDoc.Add(_docIdx);
         var (color, group, host) = QuickClassify(e, bic);
         scene.ElemTag.Add("");
@@ -506,6 +509,12 @@ sealed class DocPass
         if (bic == BuiltInCategory.OST_Sprinklers || MechEquipCats.Contains(bic)) ReadConnections(e);
         _c.InfoSeconds += SceneCollector.Ctx.Since(ti);
         return true;
+    }
+
+    /// <summary>Revit'in eleman sürümü; bilinmiyorsa boş.</summary>
+    internal static Guid VersionOf(Element e)
+    {
+        try { return e.VersionGuid; } catch { return Guid.Empty; }
     }
 
     /// <summary>Geçiş sonu: izolasyon/kaplama → taşıyıcısının sahne no'su (çakışmada aynı parça sayılsın).</summary>
@@ -701,7 +710,7 @@ sealed class DocPass
         catch { return null; }
     }
 
-    static ElementId SystemTypeFromConnectors(Element e)
+    internal static ElementId SystemTypeFromConnectors(Element e)
     {
         var set = Connectors(e);
         if (set == null) return ElementId.InvalidElementId;

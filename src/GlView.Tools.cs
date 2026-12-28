@@ -58,6 +58,7 @@ sealed unsafe partial class GlView
     {
         if (_scene == null || id == 0 || id > _scene.ElemDoc.Count) return false;
         if (_hiddenElems.Count > 0 && _hiddenElems.Contains(Canon(id))) return true;
+        if (SystemHidden(id)) return true;
         if (_hiddenModels.Count == 0) return false;
         int d = _scene.ElemDoc[(int)id - 1];
         return d < _scene.DocNames.Count && _hiddenModels.Contains(_scene.DocNames[d]);
@@ -66,7 +67,7 @@ sealed unsafe partial class GlView
     /// <summary>Çakışma denetimi için gizli eleman maskesi (indeks = id).</summary>
     public bool[]? HiddenMask()
     {
-        if (_scene == null || (_hiddenModels.Count == 0 && _hiddenElems.Count == 0)) return null;
+        if (_scene == null || (_hiddenModels.Count == 0 && _hiddenElems.Count == 0 && _hiddenSystems.Count == 0)) return null;
         var m = new bool[_scene.Labels.Count + 1];
         for (uint id = 1; id < m.Length; id++) m[id] = IsHidden(id);
         return m;
@@ -82,7 +83,18 @@ sealed unsafe partial class GlView
     /// <summary>Tek tek gizlenen elemanlar değişti (çakışma yeniden hesaplansın).</summary>
     public event Action? HiddenChanged;
 
-    public int HiddenElementCount => _hiddenElems.Count;
+    /// <summary>Tek tek ya da sistemiyle gizlenenler (izolasyon ayrıca sayılmaz; gizli modeller hariç).</summary>
+    public int HiddenElementCount
+    {
+        get
+        {
+            if (_scene == null || _hiddenSystems.Count == 0) return _hiddenElems.Count;
+            int n = 0;
+            for (uint id = 1; id <= _scene.ElemCanon.Count; id++)
+                if (_scene.ElemCanon[(int)id - 1] == id && (_hiddenElems.Contains(id) || SystemHidden(id))) n++;
+            return n;
+        }
+    }
 
     uint Canon(uint id) => _scene != null && id > 0 && id <= _scene.ElemCanon.Count ? _scene.ElemCanon[(int)id - 1] : id;
 
@@ -104,7 +116,7 @@ sealed unsafe partial class GlView
     public void HideElement(uint id)
     {
         if (_scene == null || id == 0 || _hiddenElems.Contains(Canon(id))) return;
-        _hideUndo.Add(_hiddenElems.ToArray());
+        PushUndo();
         _hiddenElems.Add(Canon(id));
         RefreshHidden();
     }
@@ -130,7 +142,7 @@ sealed unsafe partial class GlView
         for (int i = 0; i < _scene.ElemCat.Count; i++)
             if (_scene.ElemCat[i] == cat) _hiddenElems.Add(_scene.ElemCanon[i]);
         if (_hiddenElems.Count == n0) return;
-        _hideUndo.Add(before);
+        _hideUndo.Add((before, _hiddenSystems.ToArray()));
         RefreshHidden();
     }
 
@@ -143,15 +155,17 @@ sealed unsafe partial class GlView
 
     public void ShowAllElements()
     {
-        if (_hiddenElems.Count == 0) return;
-        _hideUndo.Add(_hiddenElems.ToArray());
+        if (_hiddenElems.Count == 0 && _hiddenSystems.Count == 0) return;
+        PushUndo();
         _hiddenElems.Clear();
+        _hiddenSystems.Clear();
         RefreshHidden();
     }
 
     // Gizleme geri alma (Ctrl+Z ya da küpün altındaki "↶ Geri al", kullanıcı isteği 2026-10-16): her gizle / tümünü göster
     // öncesindeki gizli küme saklanır. Yenile / kutu büyütmede (SetScene) Revit kimliğiyle yeni id'lere taşınır.
-    readonly List<uint[]> _hideUndo = new();
+    readonly List<(uint[] ids, string[] systems)> _hideUndo = new();
+    void PushUndo() => _hideUndo.Add((_hiddenElems.ToArray(), _hiddenSystems.ToArray()));
     public bool CanUndoHide => _hideUndo.Count > 0;
 
     public void UndoHide()
@@ -160,7 +174,9 @@ sealed unsafe partial class GlView
         var prev = _hideUndo[^1];
         _hideUndo.RemoveAt(_hideUndo.Count - 1);
         _hiddenElems.Clear();
-        foreach (var id in prev) _hiddenElems.Add(id);
+        foreach (var id in prev.ids) _hiddenElems.Add(id);
+        _hiddenSystems.Clear();
+        _hiddenSystems.UnionWith(prev.systems);
         RefreshHidden();
     }
 
@@ -171,12 +187,13 @@ sealed unsafe partial class GlView
         var map = new Dictionary<(long, long), uint>();
         for (int i = 0; i < scene.ElemRevitId.Count; i++) map.TryAdd(ElemKey(scene, i), scene.ElemCanon[i]);
         for (int k = 0; k < _hideUndo.Count; k++)
-            _hideUndo[k] = _hideUndo[k].Where(id => id > 0 && id <= old.ElemRevitId.Count)
-                .Select(id => map.TryGetValue(ElemKey(old, (int)id - 1), out var n) ? n : 0u).Where(n => n != 0).Distinct().ToArray();
+            _hideUndo[k] = (_hideUndo[k].ids.Where(id => id > 0 && id <= old.ElemRevitId.Count)
+                .Select(id => map.TryGetValue(ElemKey(old, (int)id - 1), out var n) ? n : 0u).Where(n => n != 0).Distinct().ToArray(), _hideUndo[k].systems);
     }
 
     void RefreshHidden()
     {
+        BuildSysMask();
         ApplyHiddenBits();
         if (Selected > 0 && IsHidden(Selected)) Select(0);
         UploadState();
@@ -206,7 +223,7 @@ sealed unsafe partial class GlView
     /// <summary>Renkli tonda listede modelin rengi gösterilir (lejant).</summary>
     Color? ModelSwatch(string name)
     {
-        if (!_pal.Colored || _pal.Detailed) return null;
+        if (!_pal.Colored || _pal.Detailed || _pal.Systems) return null;
         int c = ModelRgb[ModelColorIndex(name)];
         return Color.FromRgb((byte)(c >> 16), (byte)(c >> 8), (byte)c);
     }
@@ -230,6 +247,7 @@ sealed unsafe partial class GlView
             _modelRects.Add((new Rect(x, y, w, h), name));
             y += h + 3 * Dpi;
         }
+        DrawSystemList(x, y);
         GL.Disable(GL.BLEND);
         GL.Enable(GL.DEPTH_TEST);
     }

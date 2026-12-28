@@ -41,7 +41,14 @@ interface IViewerHost
     /// <summary>Aynı çerçevede yeni kutu sınırlarıyla geometriyi okur. append verilirse onun elemanları korunur ve
     /// yalnız henüz okunmamış elemanlar eklenir (kutu büyütme hızlı olsun); null ise her şey baştan okunur (Yenile).</summary>
     /// <param name="ctl">Dilimli okuma: büyük alanda onay, ilerleme ve iptal (Esc). null → tek seferde.</param>
-    void Recollect(object context, double[] min, double[] max, System.Action<SceneData?, string?> done, SceneData? append = null, ReadControl? ctl = null);
+    /// <param name="changed">append ile: Revit'te değişen eleman no'ları. Silinen/değişenler append'den çıkarılır, yoksa
+    /// yenileri eklenirken eskileri de kalıyordu (kullanıcı raporu 2026-12-28).</param>
+    void Recollect(object context, double[] min, double[] max, System.Action<SceneData?, string?> done, SceneData? append = null, ReadControl? ctl = null,
+        System.Collections.Generic.IReadOnlyCollection<long>? changed = null);
+
+    /// <summary>Sahnedeki elemanların tesisat sistemini ve rengini okur (okunmamış olanları; SystemsStale ise hepsini).
+    /// Sonuç doğrudan sahneye yazılır. done(null) tamam, yoksa hata/iptal metni.</summary>
+    void ReadSystems(object context, SceneData scene, System.Action<string?> done, ReadControl? ctl = null);
 
     /// <summary>Yenile: yalnız değişenleri yansıtır. Ana modelde <paramref name="changed"/> elemanları (ve onlara bağlı
     /// izolasyon/sprinkler) sahneden çıkarılıp yeniden okunur; bağlı modeller yalnız yeniden yüklenmiş, kaldırılmış,

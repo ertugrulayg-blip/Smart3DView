@@ -87,6 +87,24 @@ sealed class SceneData
     public readonly List<string> DocNames = new();   // Docs ile aynı sıra: dosya adı (sol üstteki model listesi)
     public readonly List<string> ElemTag = new();    // anlık etiket: kısa boyut ("300x100", "Ø50") — yoksa ""
 
+    // Tesisat sistemi ("Sistem" tonu + sisteme göre gizleme, kullanıcı isteği 2026-12-28). Parametre okumak büyük alanda
+    // Revit'i kasıyordu (2026-10-07) → geometriyle birlikte OKUNMAZ; ilk gerektiğinde SystemReader dilim dilim doldurur.
+    public readonly List<int> ElemSys = new();       // -1 henüz okunmadı, 0 sistemi yok, k → SysNames[k-1]
+    public readonly List<int> ElemSysRgb = new();    // görünüm filtresinin ya da sistem tipinin rengi (0xRRGGBB); -1 yok
+    public readonly List<string> SysNames = new();   // sistem tipi adları (aynı ad bütün modellerde tek satır)
+    public readonly List<int> SysRgb = new();        // SysNames ile aynı sıra: sistem tipine Revit'te atanmış renk; -1 yok
+    /// <summary>Revit'te filtre / sistem tipi / görünüm değişti: eskiler gösterilmeye devam eder, hepsi yeniden okunur.</summary>
+    public bool SystemsStale;
+    public bool NeedsSystems => SystemsStale || ElemSys.Contains(-1);
+
+    /// <summary>Revit'in eleman sürümü (VersionGuid): Yenile / kutu büyütmede olay bildirimi kaçmış değişiklikleri yakalar.</summary>
+    public readonly List<System.Guid> ElemVer = new();
+
+    void CopySystems(SceneData s)
+    {
+        s.SysNames.AddRange(SysNames); s.SysRgb.AddRange(SysRgb); s.SystemsStale = SystemsStale;
+    }
+
     public int CatIndex(string name, byte disc = 0)
     {
         int i = CatNames.IndexOf(name);
@@ -107,6 +125,7 @@ sealed class SceneData
         s.Labels.AddRange(Labels); s.ElemColor.AddRange(ElemColor); s.ElemDetail.AddRange(ElemDetail); s.ElemGroup.AddRange(ElemGroup);
         s.ElemCanon.AddRange(ElemCanon); s.Connected.UnionWith(Connected); s.Snaps.AddRange(Snaps);
         s.CatNames.AddRange(CatNames); s.CatDisc.AddRange(CatDisc); s.ElemCat.AddRange(ElemCat); s.ElemRevitId.AddRange(ElemRevitId);
+        CopySystems(s); s.ElemSys.AddRange(ElemSys); s.ElemSysRgb.AddRange(ElemSysRgb); s.ElemVer.AddRange(ElemVer);
         s.ElemUid.AddRange(ElemUid); s.ElemDoc.AddRange(ElemDoc); s.Docs.AddRange(Docs); s.DocKeys.AddRange(DocKeys); s.DocNames.AddRange(DocNames); s.ElemTag.AddRange(ElemTag);
         return s;
     }
@@ -133,6 +152,7 @@ sealed class SceneData
             s.Labels.Add(Labels[i]); s.ElemColor.Add(ElemColor[i]); s.ElemDetail.Add(ElemDetail[i]); s.ElemGroup.Add(ElemGroup[i]);
             s.ElemCat.Add(ElemCat[i]); s.ElemRevitId.Add(ElemRevitId[i]); s.ElemUid.Add(ElemUid[i]);
             s.ElemDoc.Add((byte)docMap[ElemDoc[i]]); s.ElemTag.Add(ElemTag[i]);
+            s.ElemSys.Add(ElemSys[i]); s.ElemSysRgb.Add(ElemSysRgb[i]); s.ElemVer.Add(ElemVer[i]);
             s.ElemCanon.Add(0);
         }
         for (int i = 0; i < n; i++)
@@ -148,6 +168,7 @@ sealed class SceneData
             if (a != 0 && b != 0) s.Connected.Add(PairKey(a, b));
         }
         s.CatNames.AddRange(CatNames); s.CatDisc.AddRange(CatDisc);
+        CopySystems(s);
 
         var vmap = new uint[Vertices.Count];
         for (int v = 0; v < Vertices.Count; v++)

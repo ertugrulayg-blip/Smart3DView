@@ -110,7 +110,7 @@ sealed unsafe partial class GlView : HwndHost
 
     // shader programları ve uniform konumları
     uint _pSurf, _pEdge, _pBg, _pPick, _pOver;
-    int sPass, sMvp, sTone, sCam, sKey, sFill, sSky, sLight, sSel, sSelColor, sGlassA, sBoxMin, sBoxMax, sState, sColored, sClash, sClass, sClashColor, sClashColor2, sFade, sDetail, sModel;
+    int sPass, sMvp, sTone, sCam, sKey, sFill, sSky, sLight, sSel, sSelColor, sGlassA, sBoxMin, sBoxMax, sState, sColored, sClash, sClass, sClashColor, sClashColor2, sFade, sDetail, sModel, sSys;
     int eMvp, eColor, eSel, eSelColor, eBoxMin, eBoxMax, eState, eClash, eFade, bTop, bBot, pkMvp, pkBoxMin, pkBoxMax, pkState, oMvp, oPoint, oSize;
 
     // çerçeve tamponları: MSAA (kenar yumuşatma) + seçim (R32UI) + düşük çözünürlük
@@ -363,7 +363,7 @@ in vec3 vPos; in vec3 vNrm; flat in int vTone; flat in uint vId;
 uniform vec3 uTone[6]; uniform vec3 uCam; uniform vec3 uKey; uniform vec3 uFill; uniform vec3 uSky;
 uniform vec4 uLight; uniform uint uSel; uniform vec3 uSelColor; uniform float uGlassA;
 uniform vec3 uBoxMin; uniform vec3 uBoxMax; uniform mat4 uMvp;
-uniform usampler2D uState; uniform int uColored; uniform int uClash; uniform vec3 uClass[5]; uniform vec3 uDetail[25]; uniform vec3 uModel[16];
+uniform usampler2D uState; uniform sampler2D uSys; uniform int uColored; uniform int uClash; uniform vec3 uClass[5]; uniform vec3 uDetail[25]; uniform vec3 uModel[16];
 uniform vec3 uClashColor; uniform vec3 uClashColor2; uniform vec3 uFade; uniform int uPass;
 out vec4 o;
 void main(){
@@ -377,6 +377,8 @@ void main(){
   vec3 base = uTone[vTone];
   if (uColored == 1 && vTone != 4) base = uModel[mdl];
   if (uColored == 2 && vTone != 4) base = uDetail[det];
+  vec4 sys = uColored == 3 ? texelFetch(uSys, ivec2(int(vId % 4096u), int(vId / 4096u)), 0) : vec4(0.0);
+  if (sys.a > 0.5) base = max(sys.rgb, vec3(0.10));   // siyah atanmış renkte de ışık/gölge seçilsin
   if (clash) base = clashC;
   vec3 c;
   // Katının içi mi görünüyor? Ekrandaki gerçek yüzey yönü (kameraya çevrilmiş) ile Revit'in dışa bakan normali
@@ -390,6 +392,7 @@ void main(){
     vec3 cut = uTone[5];
     if (uColored == 1) cut = uModel[mdl] * 0.6;
     if (uColored == 2) cut = uDetail[det] * 0.6;
+    if (sys.a > 0.5) cut = max(sys.rgb, vec3(0.10)) * 0.6;
     if (clash) cut = clashC * 0.75;
     c = cut;
   } else {
@@ -508,6 +511,7 @@ void main(){
         sGlassA = GL.Uniform(_pSurf, "uGlassA"); sBoxMin = GL.Uniform(_pSurf, "uBoxMin"); sBoxMax = GL.Uniform(_pSurf, "uBoxMax");
         sState = GL.Uniform(_pSurf, "uState"); sColored = GL.Uniform(_pSurf, "uColored"); sClash = GL.Uniform(_pSurf, "uClash");
         sClass = GL.Uniform(_pSurf, "uClass"); sDetail = GL.Uniform(_pSurf, "uDetail"); sModel = GL.Uniform(_pSurf, "uModel"); sClashColor = GL.Uniform(_pSurf, "uClashColor"); sClashColor2 = GL.Uniform(_pSurf, "uClashColor2"); sFade = GL.Uniform(_pSurf, "uFade"); sPass = GL.Uniform(_pSurf, "uPass");
+        sSys = GL.Uniform(_pSurf, "uSys");
         _pEdge = GL.Program(EdgeVs, EdgeFs);
         eMvp = GL.Uniform(_pEdge, "uMvp"); eColor = GL.Uniform(_pEdge, "uColor"); eSel = GL.Uniform(_pEdge, "uSel");
         eSelColor = GL.Uniform(_pEdge, "uSelColor"); eBoxMin = GL.Uniform(_pEdge, "uBoxMin"); eBoxMax = GL.Uniform(_pEdge, "uBoxMax");
@@ -579,6 +583,7 @@ void main(){
         for (int i = 0; i < s.ElemColor.Count; i++) _state[2 * (i + 1)] = s.ElemColor[i];
         for (int i = 0; i < s.ElemDetail.Count; i++) _state[2 * (i + 1) + 1] = (byte)(Math.Min((int)s.ElemDetail[i], Detail.Count - 1) << 2);
         _clashRes = null;
+        BuildSystems();
         ApplyHiddenBits();
     }
 
@@ -593,6 +598,7 @@ void main(){
         GL.PixelStorei(GL.UNPACK_ALIGNMENT, 1);
         fixed (byte* p = _state) GL.TexImage2D(GL.TEXTURE_2D, 0, (int)GL.RG8UI, StateTexWidth, _stateH, 0, GL.RG_INTEGER, GL.UNSIGNED_BYTE, p);
         GL.BindTexture(GL.TEXTURE_2D, 0);
+        if (_sysTex == 0 || _sysDirty) { UploadSystems(); _sysDirty = false; }
     }
 
     void FreeScene()
@@ -604,6 +610,7 @@ void main(){
         GL.Del(GL.DeleteBuffers, ref _iboG);
         GL.Del(GL.DeleteBuffers, ref _evbo);
         if (_stateTex != 0) { uint t = _stateTex; GL.DeleteTextures(1, &t); _stateTex = 0; }
+        if (_sysTex != 0) { uint t = _sysTex; GL.DeleteTextures(1, &t); _sysTex = 0; }
     }
 
     void Upload()
@@ -799,10 +806,13 @@ void main(){
         GL.DepthFunc(GL.LEQUAL);
         GL.Enable(GL.POLYGON_OFFSET_FILL);
         GL.PolygonOffset(1f, 1f); // yüzeyleri biraz geri it → üzerindeki kenar çizgileri temiz görünsün
+        GL.ActiveTexture(GL.TEXTURE0 + 1);
+        GL.BindTexture(GL.TEXTURE_2D, _sysTex);
         GL.ActiveTexture(GL.TEXTURE0);
         GL.BindTexture(GL.TEXTURE_2D, _stateTex);
 
         GL.UseProgram(_pSurf);
+        GL.Uniform1i(sSys, 1);
         fixed (float* m = mvp) GL.UniformMatrix4fv(sMvp, 1, 1, m);
         var tones = ToneColors();
         fixed (float* t = tones) GL.Uniform3fv(sTone, 6, t);
@@ -817,7 +827,7 @@ void main(){
         GL.Uniform1f(sGlassA, 0.32f);
         UBox(sBoxMin, sBoxMax);
         GL.Uniform1i(sState, 0);
-        GL.Uniform1i(sColored, _pal.Detailed ? 2 : _pal.Colored ? 1 : 0);
+        GL.Uniform1i(sColored, _pal.Systems ? 3 : _pal.Detailed ? 2 : _pal.Colored ? 1 : 0);
         GL.Uniform1i(sClash, _clashMode ? 1 : 0);
         GL.Uniform3f(sClashColor, 1.0f, 0.08f, 0.08f);
         GL.Uniform3f(sClashColor2, 0.10f, 0.40f, 1.0f);
@@ -1415,7 +1425,13 @@ void main(){
             {
                 Win32.SetFocus(hwnd);
                 _down = Pt();
-                if (ModelHit(_down) is { } mn) { ModelToggled?.Invoke(mn); handled = true; return IntPtr.Zero; }
+                if (ModelHit(_down) is { } mn)
+                {
+                    if (mn.StartsWith('\u0001')) SystemRowClick(mn, (wParam.ToInt64() & Win32.MK_SHIFT) != 0);
+                    else ModelToggled?.Invoke(mn);
+                    handled = true;
+                    return IntPtr.Zero;
+                }
                 if (CubeHit(_down) is { } cdir) { CubeClick(cdir); handled = true; return IntPtr.Zero; }
                 if (HomeHit(_down)) { FitAll(IsoLook); Interact(); handled = true; return IntPtr.Zero; }
                 if (ProjHit(_down)) { Ortho = !Ortho; Interact(); handled = true; return IntPtr.Zero; }

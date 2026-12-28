@@ -20,7 +20,7 @@ sealed record Palette(
     string Tr, string En,
     Color BgTop, Color BgBottom, Color Surface, Color Edge, Color Cut,
     double Ambient, double Key, double Fill, double Sky, double EdgePx,
-    bool Dark, bool Tones, bool Colored = false, bool Detailed = false, bool Sketch = false)
+    bool Dark, bool Tones, bool Colored = false, bool Detailed = false, bool Sketch = false, bool Systems = false)
 {
     public string Name => L.T(Tr, En);
 
@@ -37,6 +37,8 @@ sealed record Palette(
         new("Kağıt", "Paper",         C(0xF5F9FC), C(0xE2EAF1), C(0xFFFFFF), C(0x141414), C(0xFFFFFF), 1.10, 0.14, 0.00, 0.00, 2.2, false, false, Sketch: true),
         new("Renkli", "Colored",      C(0xF4F4F2), C(0xD2D2D0), C(0xE8E8E8), C(0x2A2A2A), C(0x3A3A3A), 0.48, 0.58, 0.20, 0.12, 1.2, false, true, Colored: true),
         new("Detaylı", "Detailed",    C(0xF2F4F6), C(0xCDD3D9), C(0xE0E0E0), C(0x2A2A2A), C(0x3A3A3A), 0.46, 0.60, 0.20, 0.12, 1.1, false, true, Colored: true, Detailed: true),
+        // Sistem: tesisat, görünüm filtresinin / sistem tipinin renginde; geri kalan her şey açık gri (kullanıcı isteği 2026-12-28).
+        new("Sistem", "Systems",      C(0xF6F7F8), C(0xD2D6DA), C(0xE2E2E0), C(0x2A2A2A), C(0x8A8A8A), 0.48, 0.58, 0.20, 0.12, 1.1, false, true, Colored: true, Systems: true),
     };
 }
 
@@ -253,6 +255,7 @@ sealed partial class ViewerWindow : Window
         _timing = scene.Timing;
         _clash = null;
         _view.SetScene(scene, keepView);
+        if (_pal.Systems || _view.HasHiddenSystems) EnsureSystems();   // yeni okunan elemanların sistemi (gizli sistemdeyse gizlenir)
         _view.SetHiddenModels(_hidden);
         _loadSeconds = sw.Elapsed.TotalSeconds;
         if (_clashOn) _ = RunClash();
@@ -310,6 +313,9 @@ sealed partial class ViewerWindow : Window
         _busy = true;
         Flash(L.T("Genişleyen bölge Revit'ten okunuyor…  ·  Esc: iptal", "Reading the enlarged area from Revit…  ·  Esc: cancel"));
         string? selKey = _view.SelectedKey;
+        _autoTimer.Stop();
+        var snapshot = new List<long>(_changed);   // büyütme de değişenleri yansıtır (yalnız yenileri ekleyip eskileri bırakmasın)
+        _changed.Clear();
         var ctl = NewRead(L.T("Genişleyen bölge okunuyor", "Reading the enlarged area"), confirm: false);   // uyarı kapalı: her büyütmede sormak sıkıcı, Esc ve yüzde yeterli (kullanıcı isteği 2026-10-08)
         // Yüklü elemanlar korunur; Revit'ten yalnız yeni giren elemanların geometrisi istenir (dilim dilim).
         _host.Recollect(_scene.Context, lo, hi, (scene, err) => Dispatcher.BeginInvoke(() =>
@@ -318,15 +324,69 @@ sealed partial class ViewerWindow : Window
             _read = null;
             if (scene == null)
             {
+                _changed.UnionWith(snapshot);
+                if (_autoReload && _stale) _autoTimer.Start();
                 if (ctl.Cancel) { _pendingGrow = false; _view.ClampBoxToLoaded(); }   // iptal: kutu okunmuş alana döner
                 Flash(err ?? "?");
                 return;
             }
+            _stale = _changed.Count > 0;
             Load(scene, _docTitle, keepView: true);
             _view.SelectByKey(selKey);
+            RefreshTools();
+            if (_autoReload && _stale) _autoTimer.Start();
             Flash(L.T("Kutu genişletildi — ", "Box enlarged — ") + Breakdown(scene));
             if (_pendingGrow) { _pendingGrow = false; GrowIfNeeded(_view.BoxMin, _view.BoxMax); }
-        }), append: _scene, ctl: ctl);
+        }), append: _scene, ctl: ctl, changed: snapshot);
+    }
+
+    Action? _afterSystems;
+    bool _sysQueued;
+
+    /// <summary>Sahnedeki elemanların tesisat sistemi okunmamışsa Revit'ten okutur, sonra <paramref name="then"/>.
+    /// Başka okuma sürüyorsa onun bitmesi beklenir.</summary>
+    void EnsureSystems(Action? then = null)
+    {
+        if (then != null) _afterSystems = then;
+        if (_scene == null || _host == null || _scene.Context == null || !_scene.NeedsSystems)
+        {
+            var a = _afterSystems; _afterSystems = null; a?.Invoke();
+            return;
+        }
+        if (_busy)
+        {
+            if (_sysQueued) return;
+            _sysQueued = true;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            t.Tick += (_, _) =>
+            {
+                if (_closed) { t.Stop(); return; }
+                if (_busy) return;
+                t.Stop();
+                _sysQueued = false;
+                EnsureSystems();
+            };
+            t.Start();
+            return;
+        }
+        _busy = true;
+        var scene = _scene;
+        _host.ReadSystems(scene.Context, scene, err => Dispatcher.BeginInvoke(() =>
+        {
+            _busy = false;
+            _read = null;
+            if (_closed) return;
+            _view.SystemsChanged();   // iptalde de okunabilen kısım görünsün
+            var a = _afterSystems; _afterSystems = null;
+            if (err != null) Flash(err);
+            else
+            {
+                Flash(null);
+                if (_clashOn && _view.HasHiddenSystems) _ = RunClash();
+                a?.Invoke();
+            }
+            if (_pendingGrow) { _pendingGrow = false; GrowIfNeeded(_view.BoxMin, _view.BoxMax); }
+        }), NewRead(L.T("Tesisat sistemleri okunuyor", "Reading the systems"), confirm: false));
     }
 
     bool _pendingGrow;
@@ -749,6 +809,7 @@ sealed partial class ViewerWindow : Window
         _palIndex = i;
         _pal = Palette.All[_palIndex];
         _view.SetPalette(_pal);
+        if (_pal.Systems) EnsureSystems();
         _bar.Background = new SolidColorBrush(_pal.BgBottom);
         bool dark = Luma(_pal.BgBottom) < 0.45;
         var ink = new SolidColorBrush(dark ? Colors.White : Color.FromRgb(0x20, 0x20, 0x20));
@@ -768,7 +829,18 @@ sealed partial class ViewerWindow : Window
     Border MakeSwatch(int i)
     {
         var p = Palette.All[i];
-        Brush fill = p.Detailed
+        Brush fill = p.Systems
+            ? new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),   // yatay şeritler: yan yana borular
+                GradientStops =
+                {
+                    new GradientStop(Color.FromRgb(0x1E, 0x88, 0xE5), 0), new GradientStop(Color.FromRgb(0x1E, 0x88, 0xE5), 0.33),
+                    new GradientStop(Color.FromRgb(0xF4, 0x51, 0x1E), 0.33), new GradientStop(Color.FromRgb(0xF4, 0x51, 0x1E), 0.66),
+                    new GradientStop(Color.FromRgb(0x43, 0xA0, 0x47), 0.66), new GradientStop(Color.FromRgb(0x43, 0xA0, 0x47), 1),
+                },
+            }
+            : p.Detailed
             ? new LinearGradientBrush
             {
                 StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
@@ -807,7 +879,10 @@ sealed partial class ViewerWindow : Window
             Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = fill,
             BorderBrush = new SolidColorBrush(p.Edge) { Opacity = 0.7 }, BorderThickness = new Thickness(1),
         };
-        string tip = p.Detailed
+        string tip = p.Systems
+            ? L.T("Sistem: boru, kanal ve tavalar görünüm filtresinin renginde; filtre yoksa sistem tipine atanmış renkte; o da yoksa her sistem tipi ayrı renkte. Sol üstteki listeden sistemleri gizleyip gösterin.",
+                  "Systems: pipes, ducts and trays in the color of the view filter; without a filter, in the color assigned to the system type; otherwise every system type gets its own color. Hide or show systems from the list at the top left.")
+            : p.Detailed
             ? L.T("Detaylı: her eleman türü kendi renginde — duvar gri, kapı beyaz, tava metalik, cihazlar ve tesisat sistemleri renkli",
                   "Detailed: every element type in its own color — walls gray, doors white, trays metallic, equipment and MEP systems colored")
             : p.Colored

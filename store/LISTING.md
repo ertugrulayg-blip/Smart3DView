@@ -84,7 +84,7 @@ https://schema-tools.net/privacy-policy.html
 1. In Revit open the Add-Ins tab and click Smart 3D View in the Smart3DView panel.
 2. What opens depends on the context: the selected elements (plus a small margin), the section box of the active 3D view, or — in a plan view — a rectangle you drag (height from the view range).
 3. Navigate: Shift + middle mouse to orbit, middle mouse to pan, wheel to zoom, double-click or F to fit. Left click selects an element and shows its category, type and ID.
-4. Choose a tone at the bottom right (keys 1–7). Detailed (default) gives every element type its own color; Colored gives the host model and each linked model its own pastel color; Paper draws a pencil sketch.
+4. Choose a tone at the bottom right (keys 1–8). Detailed (default) gives every element type its own color; Colored gives the host model and each linked model its own pastel color; Paper draws a pencil sketch.
 5. Box (B): drag the blue handles to move faces; Move (M) or Ctrl + drag slides the whole box. Areas beyond the loaded region are read from Revit when you release the mouse.
 6. Clash (C): elements clashing with a different service turn red and blue; click one to see its partner.
 7. Measure (D): click two points; the cursor snaps to corners, midpoints and edges. X / Y / Z lock the axis, Free releases it, Delete clears all measurements.
