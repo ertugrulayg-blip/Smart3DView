@@ -13,7 +13,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RevitDir Condition="'$(RevitDir)' == ''">C:\Program Files\Autodesk\Revit 2026</RevitDir>
     <!-- Her güncellemede artırılır; pencere başlığında ve düğme ipucunda görünür. -->
-    <Version>1.25.2</Version>
+    <Version>1.25.3</Version>
     <!-- Autodesk mağaza paketi (make-bundle.ps1, -p:Store=true): GLB aktarımı sonrası tarayıcı kendiliğinden açılmaz, çakışma ipucu yok. -->
     <DefineConstants Condition="'$(Store)' == 'true'">$(DefineConstants);STORE</DefineConstants>
   </PropertyGroup>
@@ -25,7 +25,17 @@
     </AssemblyAttribute>
   </ItemGroup>
 
-  <ItemGroup>
+  <!-- 2026-11-17: Revit 2025.5 (25.5.0.57) .NET 10'a geçti → kurulu DLL'e karşı net8 derleme CS1705 veriyor.
+       net8 yıllarında (2025/2026) derleme referansı NuGet'teki ilk sürüm API'sinden alınır; eski ara sürümlerde de yüklenir. -->
+  <PropertyGroup>
+    <RevitYear>$([System.Text.RegularExpressions.Regex]::Match('$(RevitDir)', '20\d\d').Value)</RevitYear>
+    <UseRevitNuget Condition="'$(TargetFramework)' == 'net8.0-windows'">true</UseRevitNuget>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseRevitNuget)' == 'true'">
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitYear).0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitYear).0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseRevitNuget)' != 'true'">
     <Reference Include="RevitAPI">
       <HintPath>$(RevitDir)\RevitAPI.dll</HintPath>
       <Private>false</Private>
